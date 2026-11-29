@@ -5854,5 +5854,24 @@
       "BTC약세국면(신뢰도↓)"
     ],
     "confidence": "normal"
+  },
+  {
+    "market": "KRW-USD1",
+    "koName": "월드리버티파이낸셜유에스디",
+    "tier": "중형",
+    "logDateStr": "2026-11-29 12:41 KST",
+    "logTimestamp": 1795923711965,
+    "targetTimestamp": 1796528511965,
+    "priceAtLog": 1354.0,
+    "actualPrice": null,
+    "settled": false,
+    "hit": null,
+    "factorTags": [
+      "거래량↑",
+      "기간정합",
+      "BTC대비강세",
+      "BTC약세국면(신뢰도↓)"
+    ],
+    "confidence": "normal"
   }
 ]
