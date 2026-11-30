@@ -5873,5 +5873,25 @@
       "BTC약세국면(신뢰도↓)"
     ],
     "confidence": "normal"
+  },
+  {
+    "market": "KRW-RLUSD",
+    "koName": "리플유에스디",
+    "tier": "중형",
+    "logDateStr": "2026-11-30 13:08 KST",
+    "logTimestamp": 1796011699875,
+    "targetTimestamp": 1796616499875,
+    "priceAtLog": 1352.0,
+    "actualPrice": null,
+    "settled": false,
+    "hit": null,
+    "factorTags": [
+      "거래량↑",
+      "기간정합",
+      "BTC대비강세",
+      "지지선근접(진입양호)",
+      "BTC약세국면(신뢰도↓)"
+    ],
+    "confidence": "normal"
   }
 ]
