@@ -5893,5 +5893,44 @@
       "BTC약세국면(신뢰도↓)"
     ],
     "confidence": "normal"
+  },
+  {
+    "market": "KRW-JST",
+    "koName": "저스트",
+    "tier": "중형",
+    "logDateStr": "2026-12-01 20:43 KST",
+    "logTimestamp": 1796125385330,
+    "targetTimestamp": 1796730185330,
+    "priceAtLog": 217.0,
+    "actualPrice": null,
+    "settled": false,
+    "hit": null,
+    "factorTags": [
+      "거래량↑",
+      "기간정합",
+      "BTC대비강세",
+      "BTC약세국면(신뢰도↓)"
+    ],
+    "confidence": "normal"
+  },
+  {
+    "market": "KRW-RLUSD",
+    "koName": "리플유에스디",
+    "tier": "중형",
+    "logDateStr": "2026-12-01 20:43 KST",
+    "logTimestamp": 1796125385330,
+    "targetTimestamp": 1796730185330,
+    "priceAtLog": 1340.0,
+    "actualPrice": null,
+    "settled": false,
+    "hit": null,
+    "factorTags": [
+      "거래량↑",
+      "기간정합",
+      "BTC대비강세",
+      "지지선근접(진입양호)",
+      "BTC약세국면(신뢰도↓)"
+    ],
+    "confidence": "normal"
   }
 ]
