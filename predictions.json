@@ -5932,5 +5932,24 @@
       "BTC약세국면(신뢰도↓)"
     ],
     "confidence": "normal"
+  },
+  {
+    "market": "KRW-PIEVERSE",
+    "koName": "파이버스",
+    "tier": "소형",
+    "logDateStr": "2026-12-04 07:04 KST",
+    "logTimestamp": 1796335460541,
+    "targetTimestamp": 1796940260541,
+    "priceAtLog": 3486.0,
+    "actualPrice": null,
+    "settled": false,
+    "hit": null,
+    "factorTags": [
+      "기간정합",
+      "BTC대비강세",
+      "지지선근접(진입양호)",
+      "BTC약세국면(신뢰도↓)"
+    ],
+    "confidence": "normal"
   }
 ]
