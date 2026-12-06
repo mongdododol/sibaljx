@@ -5863,9 +5863,9 @@
     "logTimestamp": 1795923711965,
     "targetTimestamp": 1796528511965,
     "priceAtLog": 1354.0,
-    "actualPrice": null,
-    "settled": false,
-    "hit": null,
+    "actualPrice": 1381.0,
+    "settled": true,
+    "hit": true,
     "factorTags": [
       "거래량↑",
       "기간정합",
