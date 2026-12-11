@@ -5941,9 +5941,9 @@
     "logTimestamp": 1796335460541,
     "targetTimestamp": 1796940260541,
     "priceAtLog": 3486.0,
-    "actualPrice": null,
-    "settled": false,
-    "hit": null,
+    "actualPrice": 6270.0,
+    "settled": true,
+    "hit": true,
     "factorTags": [
       "기간정합",
       "BTC대비강세",
