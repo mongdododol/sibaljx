@@ -518,6 +518,98 @@ def save_state(records):
         json.dump(records, f, ensure_ascii=False, indent=2)
 
 
+BASELINE_FILE = os.path.join(os.path.dirname(__file__), "baseline.json")
+MIN_SAMPLE_FOR_JUDGMENT = 30
+
+
+def wilson_interval(hits, n, z=1.96):
+    """95% confidence interval for a hit rate. With a small n the true rate
+    could be far from the observed one - this makes that uncertainty visible."""
+    if n <= 0:
+        return None
+    p = hits / n
+    denom = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denom
+    margin = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return max(0.0, center - margin) * 100, min(1.0, center + margin) * 100
+
+
+def load_baseline():
+    if os.path.exists(BASELINE_FILE):
+        try:
+            with open(BASELINE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:  # noqa: BLE001
+            print(f"baseline load failed: {e}")
+    return []
+
+
+def save_baseline(snaps):
+    with open(BASELINE_FILE, "w", encoding="utf-8") as f:
+        json.dump(snaps, f, ensure_ascii=False)
+
+
+def settle_baseline(snaps, tickers, now_ms):
+    """Each daily snapshot stores the price of EVERY scanned coin. After 7 days we
+    check what fraction of them went up - the 'just picked anything' benchmark
+    that the recommendation hit rate has to be compared against."""
+    for snap in snaps:
+        if not snap.get("settled") and now_ms >= snap["targetTimestamp"]:
+            up = total = 0
+            for market, price in snap["prices"].items():
+                t = tickers.get(market)
+                if t and price:
+                    total += 1
+                    if t["trade_price"] > price:
+                        up += 1
+            if total:
+                snap.update({"settled": True, "upCount": up, "total": total})
+    return snaps
+
+
+def baseline_summary(snaps, settled_records=None):
+    settled = [s for s in (snaps or []) if s.get("settled")]
+    if settled_records:
+        days = {str(r.get("logDateStr", ""))[:10] for r in settled_records}
+        matched = [s for s in settled if s.get("dateKey") in days]
+        if matched:
+            settled = matched
+    up = sum(s["upCount"] for s in settled)
+    total = sum(s["total"] for s in settled)
+    if not total:
+        return None
+    return {"upRate": up / total * 100, "days": len(settled), "coins": total}
+
+
+def accuracy_lines(hits, n, baseline=None, prefix="📈 전체 누적 적중률", headline=True):
+    """Hit rate with the context needed to judge whether it means anything:
+    sample size, confidence interval, and the market-average benchmark."""
+    if n == 0:
+        return [f"{prefix}: 아직 없음 (추천이 7일 뒤부터 순차적으로 채점됩니다)"]
+    pct = hits / n * 100
+    lo, hi = wilson_interval(hits, n)
+    out = []
+    if headline:
+        out.append(f"{prefix}: <b>{pct:.1f}%</b> ({hits}/{n}건)")
+    out.append(f"　↳ 95% 신뢰구간 {lo:.0f}~{hi:.0f}% (실제 실력은 이 범위 어디든 될 수 있음)")
+    if n < MIN_SAMPLE_FOR_JUDGMENT:
+        out.append(f"　↳ ⚠️ 표본 {n}건 - {MIN_SAMPLE_FOR_JUDGMENT}건 미만이라 우연과 구분하기 어렵습니다 (같은 날 추천은 서로 같이 움직여 실제 독립 표본은 더 적음)")
+    if baseline:
+        edge = pct - baseline["upRate"]
+        out.append(f"　↳ 비교 기준: 같은 기간 스캔한 전체 코인 중 7일 뒤 오른 비율 {baseline['upRate']:.0f}% (아무 코인이나 샀어도 이 정도 맞는 셈)")
+        if lo > baseline["upRate"]:
+            verdict = f"시장 평균보다 {edge:+.0f}%p, 신뢰구간도 평균 위 → 우위 가능성 (계속 검증 필요)"
+        elif hi < baseline["upRate"]:
+            verdict = f"시장 평균보다 {edge:+.0f}%p 낮음 → 지금 로직은 도움이 안 되는 상태"
+        else:
+            verdict = f"시장 평균 대비 {edge:+.0f}%p, 신뢰구간이 평균을 포함 → 시장 평균과 구분 불가"
+        out.append(f"　↳ 판정: {verdict}")
+    else:
+        out.append("　↳ 비교 기준(같은 기간 시장 평균)은 7일치가 쌓이면 표시됩니다")
+    out.append("　※ 적중 기준: 7일 뒤 가격이 추천 시점보다 조금이라도 높으면 적중 (상승폭 무관)")
+    return out
+
+
 def load_factor_weights():
     if os.path.exists(WEIGHTS_FILE):
         try:
@@ -890,7 +982,7 @@ def generate_chart_image(top_picks):
 WEEKLY_ACC_TARGET = 70
 
 
-def send_weekly_summary(records, now_ms):
+def send_weekly_summary(records, now_ms, baseline_snaps=None):
     """A once-a-week (Sunday, KST) roll-up: overall + per-tier accuracy over the
     trailing 7 days (checked against a 70% target), plus which coins got
     recommended most often that week."""
@@ -921,6 +1013,8 @@ def send_weekly_summary(records, now_ms):
             tier_recs = [r for r in recent_settled if r["tier"] == tier_name]
             hits = sum(1 for r in tier_recs if r.get("hit"))
             lines.append(f"　{tier_name}: {verdict(hits, len(tier_recs), 3)}")
+        lines.extend(accuracy_lines(overall_hits, len(recent_settled),
+                                    baseline_summary(baseline_snaps, recent_settled), headline=False))
     else:
         lines.append("전체 적중률: 이번 주에 만기된 기록 없음 (7일 뒤부터 채점됩니다)")
     lines.append("")
@@ -953,7 +1047,7 @@ def won(n):
     return f"{round(n):,}원"
 
 
-def generate_all_time_report(records, weights):
+def generate_all_time_report(records, weights, baseline_snaps=None):
     """Full cumulative status, callable anytime (not just Sundays): every
     settled result ever recorded, not just the trailing 7 days. Useful to
     check in on the system's actual track record whenever you want, rather
@@ -968,7 +1062,7 @@ def generate_all_time_report(records, weights):
         hits = sum(1 for r in settled if r.get("hit"))
         overall_pct = hits / len(settled) * 100
         mark = "✅" if overall_pct >= WEEKLY_ACC_TARGET else "⚠️"
-        lines.append(f"전체 적중률: <b>{hits}/{len(settled)}건 ({overall_pct:.1f}%)</b> {mark}")
+        lines.extend(accuracy_lines(hits, len(settled), baseline_summary(baseline_snaps, settled), prefix="전체 적중률"))
         lines.append("")
         lines.append("<b>■ 그룹별</b>")
         for tier_name in ["대형", "중형", "소형"]:
@@ -1022,7 +1116,7 @@ def main():
     if os.environ.get("MODE", "daily") == "report":
         records = load_state()
         weights = load_factor_weights()
-        report = generate_all_time_report(records, weights)
+        report = generate_all_time_report(records, weights, load_baseline())
         print(report)
         send_telegram("<b>📋 누적 현황 리포트</b>", report)
         return
@@ -1155,22 +1249,35 @@ def main():
 
             # Trend direction and pump warnings gate the whole recommendation, so they're
             # scored directly rather than through the adaptive per-tag weight table.
-            bonus = fg_bonus + kp_bonus
+            breakdown = [("기본확률", round(r["upPct"], 1))]
+            bonus = 0
+            if fg_bonus:
+                bonus += fg_bonus
+                breakdown.append(("공포탐욕지수", fg_bonus))
+            if kp_bonus:
+                bonus += kp_bonus
+                breakdown.append(("김프과열", kp_bonus))
             if r["trendDir"] == "상승 추세 연장 가능성":
                 bonus += 15
+                breakdown.append(("이동평균 상승추세", 15))
             elif r["trendDir"] == "하락 추세 연장 가능성":
                 bonus -= 15
+                breakdown.append(("이동평균 하락추세", -15))
             if r["pumpWarning"]:
                 bonus -= 20
+                breakdown.append(("급등주의", -20))
 
             # Everything else uses the (possibly self-tuned) weight table - falls back to
             # the static defaults until a factor has enough settled history to measure.
             for tag in tags:
                 if tag == "⚠️급등주의":
                     continue  # already penalized above via pumpWarning, avoid double-counting
-                bonus += WEIGHTS.get(tag, DEFAULT_FACTOR_WEIGHTS.get(tag, 0))
+                w = WEIGHTS.get(tag, DEFAULT_FACTOR_WEIGHTS.get(tag, 0))
+                bonus += w
+                breakdown.append((tag, w))
 
             r["score"] = r["upPct"] + bonus
+            r["scoreBreakdown"] = breakdown
             r["recommended"] = (
                 r["trendDir"] == "상승 추세 연장 가능성"
                 and r["upPct"] >= RAW_PROB_FLOOR            # at least modestly favorable on its own
@@ -1196,6 +1303,17 @@ def main():
                 r["confidence"] = "normal"
             else:
                 r["confidence"] = None
+            gaps = []
+            if r["recommended"] and r["confidence"] != "strong":
+                if r["score"] < RECOMMEND_THRESHOLD + 15:
+                    gaps.append(f"종합점수 {r['score']:.0f}점 (강력 기준 {RECOMMEND_THRESHOLD + 15}점 미달)")
+                if positive_count < 3:
+                    gaps.append(f"긍정신호 {positive_count}개 (강력은 3개 이상)")
+                if negative_count > 0:
+                    gaps.append(f"부정신호 {negative_count}개 존재 (강력은 0개)")
+            r["strongGaps"] = gaps
+            r["positiveCount"] = positive_count
+            r["negativeCount"] = negative_count
         arr.sort(key=lambda r: r["score"], reverse=True)
         return arr[:5]
 
@@ -1241,10 +1359,15 @@ def main():
     # GitHub's runner is UTC, not KST - .astimezone() with no arg would just
     # return UTC again there, silently mislabeling the time. Convert explicitly.
     today_str = (datetime.now(timezone.utc) + timedelta(hours=9)).strftime("%Y-%m-%d %H:%M") + " KST"
+    today_key = today_str[:10]
+    existing_keys = {(x["market"], str(x.get("logDateStr", ""))[:10]) for x in records}
     for tier_name, picks in top5_by_group.items():
         for r in picks:
             if not r["recommended"]:
                 continue
+            if (r["market"], today_key) in existing_keys:
+                continue  # manual re-runs on the same day must not inflate the sample
+            existing_keys.add((r["market"], today_key))
             records.append(
                 {
                     "market": r["market"],
@@ -1259,11 +1382,25 @@ def main():
                     "hit": None,
                     "factorTags": r.get("factorTags", []),
                     "confidence": r.get("confidence"),
+                    "score": round(r["score"], 1),
+                    "scoreBreakdown": r.get("scoreBreakdown", []),
                 }
             )
 
     records = records[-500:]  # cap file size
     save_state(records)
+
+    # market-average benchmark: snapshot every scanned coin's price today, settle old ones
+    baseline_snaps = settle_baseline(load_baseline(), tickers, now_ms)
+    if not any(sn.get("dateKey") == today_key for sn in baseline_snaps):
+        baseline_snaps.append({
+            "dateKey": today_key, "logTimestamp": now_ms,
+            "targetTimestamp": now_ms + HORIZON_DAYS * 86400000,
+            "prices": {x["market"]: x["currentPrice"] for x in all_scanned},
+            "settled": False,
+        })
+    baseline_snaps = baseline_snaps[-60:]
+    save_baseline(baseline_snaps)
 
     settled_all = [r for r in records if r.get("settled")]
     hits = [r for r in settled_all if r.get("hit")]
@@ -1316,10 +1453,7 @@ def main():
         lines.extend(settled_lines)
 
     lines.append("")
-    if overall_acc is not None:
-        lines.append(f"📈 전체 누적 적중률: <b>{overall_acc:.1f}%</b> ({len(hits)}/{len(settled_all)}건)")
-    else:
-        lines.append("📈 전체 누적 적중률: 아직 없음 (오늘 추천이 7일 뒤부터 순차적으로 채점됩니다)")
+    lines.extend(accuracy_lines(len(hits), len(settled_all), baseline_summary(baseline_snaps, settled_all)))
     lines.append("")
     lines.append("⚠️ 과거 데이터 기반 통계 모델이며 투자 조언이 아닙니다.")
 
@@ -1335,32 +1469,41 @@ def main():
     except Exception as e:  # noqa: BLE001
         print(f"summary card step failed: {e}")
 
-    # ---- supplementary detail text: full numbers for recommended picks only
-    #      (the image can't fit everything - this is the "why" behind each pick) ----
+    # ---- supplementary detail text: WHY each pick was recommended (score math,
+    #      conditions passed, and why strong vs normal) ----
     try:
-        detail_lines = ["📑 <b>보강 자료 (추천 코인 상세)</b>", ""]
-        any_reco = False
+        btc_bear_now = btc_trend_dir == "하락 추세 연장 가능성"
         for tier_name in ["대형", "중형", "소형"]:
             recos = [r for r in top5_by_group[tier_name] if r["recommended"]]
+            if not recos:
+                continue
+            d = [f"📑 <b>추천 근거 - {tier_name}</b>", ""]
             for r in recos:
-                any_reco = True
                 conf_label = "🔥 강력추천" if r["confidence"] == "strong" else "⭐ 추천"
                 rsi_txt = f"{r['rsi14']:.0f}" if r.get("rsi14") is not None else "N/A"
-                factor_txt = " · ".join(r["factorTags"]) if r["factorTags"] else "없음"
                 name = html.escape(r["koName"])
-                detail_lines.append(f"<b>{name} ({sym_of(r['market'])})</b> · {tier_name} · {conf_label}")
-                detail_lines.append(f"　추세: {r['trendDir']} · 상승확률 {r['upPct']:.1f}% · RSI {rsi_txt}")
-                detail_lines.append(
-                    f"　목표가(중앙값/추세): {won(r['p50'])} / {won(r['trendProjection'])}"
+                d.append(f"<b>{name} ({sym_of(r['market'])})</b> · {conf_label}")
+                parts = []
+                for label, pts in r.get("scoreBreakdown", []):
+                    parts.append(f"{label} {pts:.0f}" if label == "기본확률" else f"{label} {pts:+g}")
+                d.append(f"　📐 종합점수 <b>{r['score']:.0f}점</b> (추천 기준 {RECOMMEND_THRESHOLD}점)")
+                d.append("　　= " + " / ".join(parts))
+                conds = (
+                    f"상승추세 · 기본확률 {r['upPct']:.0f}%(≥{RAW_PROB_FLOOR}) · RSI {rsi_txt}(25~70) · "
+                    f"진입위치 {r['positionRatio']*100:.0f}%(75 미만) · 20일선 대비 {r['pctAboveSma20']*100:+.1f}%(+8 이하) · 급등 아님"
                 )
-                detail_lines.append(f"　지지 {won(r['support'])} ~ 저항 {won(r['resistance'])}")
-                stop_ref = r["support"] * 0.98
-                detail_lines.append(f"　손절 참고선: {won(stop_ref)} (지지선 2% 이탈 시)")
-                detail_lines.append(f"　보정요인: {factor_txt}")
-                detail_lines.append("")
-        if any_reco:
-            detail_lines.append("⚠️ 통계 모델 기반 참고자료이며 투자 조언이 아닙니다.")
-            send_telegram("<b>📑 보강 자료</b>", "\n".join(detail_lines))
+                if btc_bear_now:
+                    conds += f" · BTC 약세장이라 BTC 대비 강세 필수({r['relStrength']*100:+.1f}%p)"
+                d.append(f"　✔ 통과 조건: {conds}")
+                if r["confidence"] == "strong":
+                    d.append(f"　🔥 강력인 이유: 점수 {r['score']:.0f}≥{RECOMMEND_THRESHOLD + 15} · 긍정신호 {r.get('positiveCount', 0)}개(≥3) · 부정신호 0개")
+                else:
+                    d.append("　⭐ 일반추천인 이유(강력 미달): " + ("; ".join(r.get("strongGaps", [])) or "기준 근접"))
+                d.append(f"　🎯 목표가(중앙값/추세): {won(r['p50'])} / {won(r['trendProjection'])}")
+                d.append(f"　지지 {won(r['support'])} ~ 저항 {won(r['resistance'])} · 손절 참고선 {won(r['support'] * 0.98)}")
+                d.append("")
+            d.append("※ 점수는 과거 가격 패턴 기반 휴리스틱입니다. 점수가 높다고 그만큼 오를 확률이 높다는 뜻은 아니며, 실제 효과는 누적 적중률과 시장 평균 비교로 따로 검증 중입니다.")
+            send_telegram(f"<b>📑 추천 근거 ({tier_name})</b>", "\n".join(d))
     except Exception as e:  # noqa: BLE001
         print(f"detail text step failed: {e}")
 
@@ -1368,7 +1511,7 @@ def main():
     try:
         kst_now = datetime.now(timezone.utc) + timedelta(hours=9)
         if kst_now.weekday() == 6:  # Sunday
-            send_weekly_summary(records, now_ms)
+            send_weekly_summary(records, now_ms, baseline_snaps)
             new_weights, tuning_report = recompute_factor_weights(records)
             save_factor_weights(new_weights)
             if tuning_report:
