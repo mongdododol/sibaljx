@@ -5996,5 +5996,50 @@
         -10
       ]
     ]
+  },
+  {
+    "market": "KRW-PIEVERSE",
+    "koName": "파이버스",
+    "tier": "소형",
+    "logDateStr": "2026-12-19 11:00 KST",
+    "logTimestamp": 1797645640321,
+    "targetTimestamp": 1798250440321,
+    "priceAtLog": 5405.0,
+    "actualPrice": null,
+    "settled": false,
+    "hit": null,
+    "factorTags": [
+      "기간정합",
+      "BTC대비강세",
+      "BTC약세국면(신뢰도↓)"
+    ],
+    "confidence": "normal",
+    "score": 67.4,
+    "scoreBreakdown": [
+      [
+        "기본확률",
+        57.0
+      ],
+      [
+        "공포탐욕지수",
+        5
+      ],
+      [
+        "이동평균 상승추세",
+        15
+      ],
+      [
+        "기간정합",
+        0.4
+      ],
+      [
+        "BTC대비강세",
+        0.0
+      ],
+      [
+        "BTC약세국면(신뢰도↓)",
+        -10
+      ]
+    ]
   }
 ]
